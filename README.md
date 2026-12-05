@@ -141,6 +141,8 @@ browser somewhere is signed in. `LW_STORE_QOBUZ_RELOGIN_CMD` names a command to
 run instead: `tools/qobuz_relogin.py` signs in through an installed Chrome with
 a login read from a file you keep, and prints the session it gets. That file is
 your Qobuz password at rest on the machine, so it is a choice, not a default.
+It is run when the keeper's probe finds the session dead, and when a purchase
+sweep does, whichever comes first, but never twice within half an hour.
 
 The ingest endpoint only exists when `COOKIE_BROKER_TOKEN` is set. It accepts
 live credentials, so it should not be reachable at all unless you meant it to

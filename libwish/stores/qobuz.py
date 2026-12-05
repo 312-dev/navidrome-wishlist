@@ -154,6 +154,8 @@ class QobuzStore:
 
     def list_owned(self, since: int | None = None) -> Iterator[OwnedItem]:
         res = self.http.get(DOWNLOADS_PATH)
+        if self._is_signin(res) and self._signed_back_in():
+            res = self.http.get(DOWNLOADS_PATH)
         if self._is_signin(res):
             raise StoreAuthError("Qobuz session is not signed in", code="signed_out",
                                  provider_id=self.id)
@@ -161,6 +163,19 @@ class QobuzStore:
             item = self._owned_item(row)
             if item is not None:
                 yield item
+
+    def _signed_back_in(self) -> bool:
+        """Have the session revived; whether there is now a live one to use.
+
+        The purchase sweep is what meets a dead session first, minutes after it
+        dies, where the keeper's own probe is hours apart.
+        """
+        creds = getattr(self.ctx, "creds", None)
+        if creds is None or not creds.revive():
+            return False
+        # The client in hand was built around the jar that just died.
+        self._http = None
+        return True
 
     def expand(self, item: OwnedItem) -> Iterator[OwnedItem]:
         """Nothing to expand: the listing is already one row per track.

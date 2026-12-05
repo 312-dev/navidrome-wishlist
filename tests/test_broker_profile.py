@@ -231,6 +231,16 @@ class ADeadSessionIsRevived(unittest.TestCase):
         self.assertFalse(keeper.touch())
         self.assertEqual(self.told, ["shop"])
 
+    def test_a_second_attempt_too_soon_is_not_made(self):
+        asked = []
+        keeper = self.keeper(lambda site: asked.append(site), [(False, "expired")] * 3)
+        keeper.touch()
+        keeper.touch()
+        self.assertEqual(len(asked), 1)
+        keeper.cfg.revive_min_seconds = 0
+        keeper.touch()
+        self.assertEqual(len(asked), 2)
+
     def test_a_revival_that_raises_is_a_death_not_a_crash(self):
         def boom(site):
             raise RuntimeError("no browser")

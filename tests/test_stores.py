@@ -116,6 +116,21 @@ class SignedOutIsNotAnEmptyAccount(unittest.TestCase):
             list(store.list_owned())
         self.assertEqual(caught.exception.code, "signed_out")
 
+    def test_a_session_signed_back_in_is_read_instead(self):
+        store = a_store(Response(200, SIGNIN_URL, SIGNIN_BODY.encode()))
+        listing = a_listing(a_row("1", "2", "A Song", "An Album", "Someone"))
+        store.ctx.creds = SimpleNamespace(
+            revive=lambda: True,
+            http_client=lambda **kw: SimpleNamespace(get=lambda path, *a, **k: listing))
+        self.assertEqual([item.title for item in store.list_owned()], ["A Song"])
+
+    def test_one_that_could_not_be_is_still_signed_out(self):
+        store = a_store(Response(200, SIGNIN_URL, SIGNIN_BODY.encode()))
+        store.ctx.creds = SimpleNamespace(revive=lambda: False)
+        with self.assertRaises(StoreAuthError):
+            list(store.list_owned())
+        self.assertEqual(len(store.requested), 1)
+
     def test_the_body_alone_would_not_have_told_us(self):
         # The guard this replaces read the first 3000 characters of the body.
         # Asserted here so the test fails loudly if a future change goes back

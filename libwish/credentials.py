@@ -637,6 +637,15 @@ class ProviderCredentials:
     def provider_id(self) -> str:
         return self._provider
 
+    def revive(self) -> bool:
+        """Have the keeper sign the session back in; whether it is live now.
+
+        False with no keeper, with a keeper that has no way to sign in, and
+        when it tried too recently to try again.
+        """
+        revive = getattr(self._keeper, "revive", None)
+        return bool(revive and revive())
+
     def require(self) -> Credential:
         return self._store.require(self._provider)
 

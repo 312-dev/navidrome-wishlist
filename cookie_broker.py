@@ -82,6 +82,11 @@ class SiteConfig:
     # opened, or None. A header that probes live is kept and nobody is alerted.
     revive: Callable[[str], str | None] | None = None
 
+    # The least time between two attempts at that. Anything may ask for a
+    # revival, as often as it meets the dead session, and a sign-in form
+    # submitted every minute is how an account gets locked.
+    revive_min_seconds: int = 30 * 60
+
     extra_headers: Mapping[str, str] = field(default_factory=dict)
 
 
@@ -93,6 +98,7 @@ class SessionKeeper:
         # the pre-rotation value, the site rotates for the first, and the
         # second 401s and takes the session down with it.
         self._lock = threading.RLock()
+        self._revive_tried: float | None = None
         self._ssl_ctx = ssl.create_default_context()
         self._keepalive_thread: threading.Thread | None = None
 
@@ -256,7 +262,7 @@ class SessionKeeper:
                 state["meta"]["last_alive"] = _now()
             self._write_state(state)
 
-        if not alive and self._revived():
+        if not alive and self.revive():
             return True
 
         # Alert only on the transition, so a dead session pings once rather
@@ -299,14 +305,21 @@ class SessionKeeper:
             self._touch_meta(last_alive=_now())
         return {"site": self.cfg.name, "session": "live" if alive else "dead", "detail": detail}
 
-    def _revived(self) -> bool:
+    def revive(self) -> bool:
         """Ask for a new session and say whether one arrived and works.
 
-        Tried on every dead tick, not only the first: a sign-in refused today
-        may be accepted at the next one, and a tick is hours apart.
+        Open to callers outside the keepalive tick: whatever meets the dead
+        session first can ask, without waiting hours for the next probe. An
+        attempt made too soon after the last one is refused without trying.
         """
         if not self.cfg.revive:
             return False
+        with self._lock:
+            now = time.monotonic()
+            if self._revive_tried is not None and \
+                    now - self._revive_tried < self.cfg.revive_min_seconds:
+                return False
+            self._revive_tried = now
         try:
             header = self.cfg.revive(self.cfg.name)
             return bool(header) and self.ingest(header)["session"] == "live"
