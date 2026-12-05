@@ -741,6 +741,43 @@ def import_purchases():
     return jsonify({"ok": True, "filed": filed_count, "results": results}), 200
 
 
+@bp.post("/want")
+def want():
+    """Put a song somebody named on the want list.
+
+    The body is JSON: either `query`, one undivided "artist title" string to be
+    split against a catalogue, or `artist` and `title` already apart. `heard_at`
+    is when the song was heard, in epoch seconds.
+
+    The three failures are kept apart because the caller does different things
+    with each. 400 is a body it should not send again. 422 is a song that
+    could not be identified, which sending again will not change. 503 is the
+    catalogue being unavailable, which it will.
+    """
+    from .. import want as wanting
+    from ..errors import ProviderError, TransientError
+
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "bad_request", "message": "a JSON object is required"}), 400
+    query, artist, title = (str(body.get(k) or "").strip() for k in ("query", "artist", "title"))
+    if not query and not (artist and title):
+        return jsonify({"error": "bad_request",
+                        "message": "send query, or artist and title"}), 400
+    heard_at = body.get("heard_at")
+    if not isinstance(heard_at, int) or isinstance(heard_at, bool) or heard_at <= 0:
+        heard_at = int(time.time())
+    try:
+        result = wanting.add(_svc(), query=query, artist=artist, title=title, heard_at=heard_at)
+    except wanting.Unmatched as exc:
+        return jsonify({"error": "unmatched", "message": str(exc)}), 422
+    except TransientError as exc:
+        return jsonify({"error": "unavailable", "message": str(exc)}), 503
+    except ProviderError as exc:
+        return jsonify({"error": "catalogue_error", "message": str(exc)}), 502
+    return jsonify(result), 201 if result["added"] else 200
+
+
 @bp.post("/scan")
 def scan():
     """Ask the music server to rescan, on demand."""

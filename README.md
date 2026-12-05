@@ -23,6 +23,12 @@ rather buy simply lose track of what they meant to buy. This is the list.
 
 - **Watches what you loved.** Last.fm and ListenBrainz, polled on a timer.
   Faster while a browser is open on the page, slower when nobody is watching.
+- **Takes a song you name.** `POST /api/want` puts one song on the list at
+  once, for anything that can make a request: a phone app forwarding what a
+  song recogniser heard, a shortcut, a script. Send `artist` and `title`, or
+  one undivided `query` such as `Fleetwood Mac You Make Loving Fun`, which is
+  split against Deezer and believed only when a result is exactly that string.
+  One it cannot place is answered 422 and nothing is filed.
 - **Skips what you already have.** A track already in your library never
   reaches the list.
 - **Shows you where to buy it.** Bandcamp and Qobuz. Where more than one sells
