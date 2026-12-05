@@ -116,6 +116,7 @@ Everything is an environment variable, all namespaced `LW_`.
 | `LW_SWEEP_COLD_SECONDS` | How often every shop's purchases are swept without the button. `0` leaves only the button. | `900` |
 | `LW_SWEEP_HOT_SECONDS` | How often in the window after a buy link is followed. | `30` |
 | `LW_SWEEP_HOT_WINDOW_SECONDS` | How long that window lasts. | `900` |
+| `LW_SESSION_DEAD_NTFY_URL` | An ntfy topic address told, once, when a shop's browser session stops working. Unset, nothing is sent. | unset |
 | `LW_LOG_LEVEL` / `LW_LOG_JSON` | Logging. | `INFO`, off |
 
 Sources and stores take their own settings under `LW_SOURCE_<ID>_*` and

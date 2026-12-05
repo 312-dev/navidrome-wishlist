@@ -208,6 +208,15 @@ def _build_keepers(app: Flask, settings: Settings) -> None:
         log.warning("cookie_broker is not importable; cookie stores will have no session")
         return
 
+    # A session that dies says so once, to an ntfy topic, when one is named.
+    # Without this the only sign is the keeper's own status, which nobody is
+    # looking at while the shop it belongs to quietly stops being read.
+    on_dead = None
+    topic = os.environ.get("LW_SESSION_DEAD_NTFY_URL", "").strip()
+    if topic:
+        from cookie_broker import ntfy_notifier
+        on_dead = ntfy_notifier(topic, title="Library Wishlist")
+
     for site, spec in COOKIE_SITES.items():
         jar = os.environ.get(spec["jar_env"]) or str(settings.config_dir / spec["jar_name"])
         try:
@@ -215,6 +224,7 @@ def _build_keepers(app: Flask, settings: Settings) -> None:
                 name=site,
                 jar_path=jar,
                 probe_url=spec["probe_url"],
+                on_dead=on_dead,
                 # Kept written for anything outside this process that reads a
                 # flat Cookie header. Nothing here does, so it is only set when
                 # asked for.

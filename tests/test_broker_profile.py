@@ -17,6 +17,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from urllib.parse import urlsplit
 
 WELL_KNOWN = "/.well-known/cookie-broker.json"
@@ -172,3 +173,28 @@ class NotConfigured(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ADeadSessionIsAnnounced(unittest.TestCase):
+    """Whether a keeper is given somewhere to say its session died."""
+
+    def keeper(self, topic):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        env = {"LW_CONFIG_DIR": str(tmp), "LW_MUSIC_DIR": str(tmp / "music"),
+               "LW_LOG_LEVEL": "CRITICAL", "LW_RESCAN_CMD": ""}
+        if topic:
+            env["LW_SESSION_DEAD_NTFY_URL"] = topic
+        with mock.patch.dict(os.environ, env):
+            if not topic:
+                os.environ.pop("LW_SESSION_DEAD_NTFY_URL", None)
+            from libwish.settings import Settings
+            from libwish.web.app import create_app
+            app = create_app(Settings.from_env(), start_workers=False)
+        return app.extensions["libwish"].keepers["qobuz"]
+
+    def test_with_a_topic_named_the_keeper_can_announce(self):
+        self.assertIsNotNone(self.keeper("https://ntfy.invalid/topic").cfg.on_dead)
+
+    def test_with_none_named_it_stays_silent(self):
+        self.assertIsNone(self.keeper("").cfg.on_dead)
