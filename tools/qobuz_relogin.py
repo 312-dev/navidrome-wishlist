@@ -4,7 +4,11 @@
 For LW_STORE_QOBUZ_RELOGIN_CMD: the session keeper runs this when a probe finds
 the session dead, and takes what it prints as a fresh jar.
 
-    qobuz_relogin.py /path/to/qobuz.login
+    qobuz_relogin.py /path/to/qobuz.login [/path/to/chrome-profile]
+
+Given a profile directory, Chrome keeps its state there between runs. Qobuz's
+remember-me cookie then often has the browser signed in already, and the form
+is never submitted at all.
 
 The login file is two lines, email then password, readable by its owner only.
 Stdout carries the Cookie header and nothing else; everything said about how the
@@ -34,8 +38,8 @@ def say(*parts: object) -> None:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        say("usage: qobuz_relogin.py LOGIN_FILE")
+    if len(argv) not in (2, 3):
+        say("usage: qobuz_relogin.py LOGIN_FILE [PROFILE_DIR]")
         return 64
     lines = Path(argv[1]).read_text().splitlines()
     if len(lines) < 2 or not lines[0].strip() or not lines[1]:
@@ -45,14 +49,22 @@ def main(argv: list[str]) -> int:
 
     from playwright.sync_api import sync_playwright
 
+    flags = ["--disable-blink-features=AutomationControlled"]
+    window = {"locale": "en-US", "viewport": {"width": 1366, "height": 850}}
     with sync_playwright() as p:
-        browser = p.chromium.launch(
-            channel="chrome", headless=False,
-            args=["--disable-blink-features=AutomationControlled"])
+        if len(argv) == 3:
+            ctx = p.chromium.launch_persistent_context(
+                argv[2], channel="chrome", headless=False, args=flags, **window)
+            browser = ctx
+        else:
+            browser = p.chromium.launch(channel="chrome", headless=False, args=flags)
+            ctx = browser.new_context(**window)
         try:
-            ctx = browser.new_context(locale="en-US",
-                                      viewport={"width": 1366, "height": 850})
             page = ctx.new_page()
+            page.goto(PROBE, wait_until="domcontentloaded", timeout=45000)
+            if "/signin" not in page.url:
+                say("the profile was still signed in")
+                return _printed(ctx)
             page.goto(SIGNIN, wait_until="domcontentloaded", timeout=45000)
             page.wait_for_timeout(2500)
             for selector in CONSENT:
@@ -78,10 +90,13 @@ def main(argv: list[str]) -> int:
             if "/signin" in page.url:
                 say("signed in, but the purchases page still asks for a sign-in")
                 return 3
-            cookies = ctx.cookies("https://www.qobuz.com/")
+            return _printed(ctx)
         finally:
             browser.close()
 
+
+def _printed(ctx) -> int:
+    cookies = ctx.cookies("https://www.qobuz.com/")
     say("signed in;", len(cookies), "cookies")
     print("; ".join(f"{c['name']}={c['value']}" for c in cookies))
     return 0
