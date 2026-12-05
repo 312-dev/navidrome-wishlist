@@ -198,3 +198,62 @@ class ADeadSessionIsAnnounced(unittest.TestCase):
 
     def test_with_none_named_it_stays_silent(self):
         self.assertIsNone(self.keeper("").cfg.on_dead)
+
+
+class ADeadSessionIsRevived(unittest.TestCase):
+    """What a keeper does with somewhere to get a new session from."""
+
+    def keeper(self, revive, probes):
+        from cookie_broker import SessionKeeper, SiteConfig
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        self.told = []
+        keeper = SessionKeeper(SiteConfig(
+            name="shop", jar_path=str(tmp / "jar.json"), probe_url="https://shop.invalid/",
+            revive=revive, on_dead=lambda site, detail: self.told.append(site)))
+        answers = iter(probes)
+        keeper.probe = lambda: next(answers)
+        return keeper
+
+    def test_a_session_that_comes_back_is_kept_and_nobody_is_told(self):
+        keeper = self.keeper(lambda site: "session=new", [(False, "expired"), (True, "ok")])
+        self.assertTrue(keeper.touch())
+        self.assertEqual(keeper._read_state()["cookies"], {"session": "new"})
+        self.assertEqual(self.told, [])
+
+    def test_one_that_does_not_is_reported_dead(self):
+        keeper = self.keeper(lambda site: None, [(False, "expired")])
+        self.assertFalse(keeper.touch())
+        self.assertEqual(self.told, ["shop"])
+
+    def test_a_new_session_that_is_dead_too_is_reported(self):
+        keeper = self.keeper(lambda site: "session=bad", [(False, "expired"), (False, "expired")])
+        self.assertFalse(keeper.touch())
+        self.assertEqual(self.told, ["shop"])
+
+    def test_a_revival_that_raises_is_a_death_not_a_crash(self):
+        def boom(site):
+            raise RuntimeError("no browser")
+        keeper = self.keeper(boom, [(False, "expired")])
+        self.assertFalse(keeper.touch())
+        self.assertEqual(self.told, ["shop"])
+
+
+class TheReloginCommand(unittest.TestCase):
+    """The command line a keeper's revival is built from."""
+
+    def test_none_set_means_no_revival(self):
+        from libwish.web.app import _relogin
+        self.assertIsNone(_relogin(""))
+
+    def test_its_output_is_the_session(self):
+        from libwish.web.app import _relogin
+        self.assertEqual(_relogin("printf 'a=1; b=2'")("shop"), "a=1; b=2")
+
+    def test_a_failing_command_gives_nothing_even_if_it_printed(self):
+        from libwish.web.app import _relogin
+        self.assertIsNone(_relogin("sh -c 'echo a=1; exit 2'")("shop"))
+
+    def test_a_missing_command_gives_nothing(self):
+        from libwish.web.app import _relogin
+        self.assertIsNone(_relogin("/nonexistent/relogin")("shop"))

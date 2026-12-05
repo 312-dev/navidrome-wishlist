@@ -117,6 +117,7 @@ Everything is an environment variable, all namespaced `LW_`.
 | `LW_SWEEP_HOT_SECONDS` | How often in the window after a buy link is followed. | `30` |
 | `LW_SWEEP_HOT_WINDOW_SECONDS` | How long that window lasts. | `900` |
 | `LW_SESSION_DEAD_NTFY_URL` | An ntfy topic address told, once, when a shop's browser session stops working. Unset, nothing is sent. | unset |
+| `LW_STORE_QOBUZ_RELOGIN_CMD` | A command run when the Qobuz session is found dead. It prints a Cookie header for a new one. Unset, a dead session waits for the browser extension. | unset |
 | `LW_LOG_LEVEL` / `LW_LOG_JSON` | Logging. | `INFO`, off |
 
 Sources and stores take their own settings under `LW_SOURCE_<ID>_*` and
@@ -134,6 +135,12 @@ posts your cookie jar to `/auth/ingest` once, protected by
 absorbs the rotation the site performs on every request it makes, and probes on
 a timer so an idle session never ages out. Set `LW_STORE_QOBUZ_JAR_PATH` to
 point at an existing jar file if you already have one.
+
+A session still ends eventually, and the extension can only replace it while a
+browser somewhere is signed in. `LW_STORE_QOBUZ_RELOGIN_CMD` names a command to
+run instead: `tools/qobuz_relogin.py` signs in through an installed Chrome with
+a login read from a file you keep, and prints the session it gets. That file is
+your Qobuz password at rest on the machine, so it is a choice, not a default.
 
 The ingest endpoint only exists when `COOKIE_BROKER_TOKEN` is set. It accepts
 live credentials, so it should not be reachable at all unless you meant it to

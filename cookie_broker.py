@@ -77,6 +77,11 @@ class SiteConfig:
     # Called with (site_name, message) on a live -> dead transition.
     on_dead: Callable[[str, str], None] | None = None
 
+    # Optional: called with the site name when a probe finds the session dead,
+    # before on_dead. It returns a Cookie header for a session it has just
+    # opened, or None. A header that probes live is kept and nobody is alerted.
+    revive: Callable[[str], str | None] | None = None
+
     extra_headers: Mapping[str, str] = field(default_factory=dict)
 
 
@@ -251,6 +256,9 @@ class SessionKeeper:
                 state["meta"]["last_alive"] = _now()
             self._write_state(state)
 
+        if not alive and self._revived():
+            return True
+
         # Alert only on the transition, so a dead session pings once rather
         # than every keepalive tick until it is fixed.
         if not alive and was_alive is not False and self.cfg.on_dead:
@@ -290,6 +298,20 @@ class SessionKeeper:
         if alive:
             self._touch_meta(last_alive=_now())
         return {"site": self.cfg.name, "session": "live" if alive else "dead", "detail": detail}
+
+    def _revived(self) -> bool:
+        """Ask for a new session and say whether one arrived and works.
+
+        Tried on every dead tick, not only the first: a sign-in refused today
+        may be accepted at the next one, and a tick is hours apart.
+        """
+        if not self.cfg.revive:
+            return False
+        try:
+            header = self.cfg.revive(self.cfg.name)
+            return bool(header) and self.ingest(header)["session"] == "live"
+        except Exception:
+            return False
 
     # -- keepalive loop ---------------------------------------------------
 

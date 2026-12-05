@@ -175,6 +175,7 @@ def _wire_providers(app: Flask):
 COOKIE_SITES = {
     "qobuz": {
         "probe_url": "https://www.qobuz.com/profile/downloads/track",
+        "relogin_env": "LW_STORE_QOBUZ_RELOGIN_CMD",
         "jar_env": "LW_STORE_QOBUZ_JAR_PATH",
         "header_env": "LW_STORE_QOBUZ_COOKIE_FILE",
         "jar_name": "qobuz_jar.json",
@@ -185,6 +186,41 @@ COOKIE_SITES = {
         "sign_in_url": "https://www.qobuz.com/signin",
     },
 }
+
+
+RELOGIN_TIMEOUT_SECONDS = 180
+
+
+def _relogin(command: str):
+    """A keeper's `revive` built from a command line, or None when none is set.
+
+    The command signs in however it likes and prints a Cookie header. It is run
+    without a shell, and its output is never logged: on success that output is
+    a live session.
+    """
+    import shlex
+    import subprocess
+
+    argv = shlex.split(command)
+    if not argv:
+        return None
+
+    def revive(site: str) -> str | None:
+        try:
+            done = subprocess.run(argv, capture_output=True, text=True,
+                                  timeout=RELOGIN_TIMEOUT_SECONDS)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            log.warning("re-login did not run", context={"site": site, "error": str(exc)})
+            return None
+        if done.returncode != 0:
+            log.warning("re-login failed", context={
+                "site": site, "exit": done.returncode,
+                "said": done.stderr.strip()[-200:]})
+            return None
+        log.info("re-login returned a session", context={"site": site})
+        return done.stdout.strip() or None
+
+    return revive
 
 
 def _build_keepers(app: Flask, settings: Settings) -> None:
@@ -225,6 +261,7 @@ def _build_keepers(app: Flask, settings: Settings) -> None:
                 jar_path=jar,
                 probe_url=spec["probe_url"],
                 on_dead=on_dead,
+                revive=_relogin(os.environ.get(spec["relogin_env"], "")),
                 # Kept written for anything outside this process that reads a
                 # flat Cookie header. Nothing here does, so it is only set when
                 # asked for.
