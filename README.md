@@ -39,7 +39,9 @@ rather buy simply lose track of what they meant to buy. This is the list.
 - **Sweeps every shop at once.** One button reads your whole purchase history
   from every shop in parallel and files everything on the list it recognises,
   so buying five records in one go does not mean marking off five records one
-  at a time.
+  at a time. The same sweep runs on a timer: every 15 minutes, and every 30
+  seconds for the 15 minutes after you follow a buy link, so a record bought
+  from the list is usually filed before you are back.
 
   It also takes in what is on no list at all, since the want list is not the
   whole of what anyone buys. Only purchases newer than the last one already
@@ -111,6 +113,9 @@ Everything is an environment variable, all namespaced `LW_`.
 | `LW_HOST` / `LW_PORT` | What to listen on. | `0.0.0.0:8080` |
 | `LW_POLL_HOT_SECONDS` | How often to check sources while someone is watching. | `30` |
 | `LW_POLL_COLD_SECONDS` | How often when nobody is. | `600` |
+| `LW_SWEEP_COLD_SECONDS` | How often every shop's purchases are swept without the button. `0` leaves only the button. | `900` |
+| `LW_SWEEP_HOT_SECONDS` | How often in the window after a buy link is followed. | `30` |
+| `LW_SWEEP_HOT_WINDOW_SECONDS` | How long that window lasts. | `900` |
 | `LW_LOG_LEVEL` / `LW_LOG_JSON` | Logging. | `INFO`, off |
 
 Sources and stores take their own settings under `LW_SOURCE_<ID>_*` and

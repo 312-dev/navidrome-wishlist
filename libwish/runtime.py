@@ -117,6 +117,10 @@ class Scheduler:
         # sat watching, and "loved it, opened the app, nothing there" was that.
         self._last: dict[str, float] = {sid: 0.0 for sid in providers}
         self._enrich_due = 0.0
+        # The shop sweep. Counted from start-up, so a restart is not itself a
+        # reason to read every shop.
+        self._last_sweep = time.time()
+        self._buying_until = 0.0
 
     # ---- cursor state ----
 
@@ -240,6 +244,40 @@ class Scheduler:
         return [sid for sid in list(self.providers)
                 if now - self._last.get(sid, 0.0) >= interval]
 
+    # ---- the shop sweep ----
+
+    def expect_purchase(self, now: float | None = None) -> None:
+        """Somebody followed a buy link: sweep on the hot tier for a while.
+
+        The link is the one moment this application knows a purchase is
+        probably coming, which is what lets the fast tier be short-lived
+        instead of a standing poll of somebody's shop account.
+        """
+        window = getattr(self.svc.settings, "sweep_hot_window_seconds", 0)
+        self._buying_until = (time.time() if now is None else now) + window
+
+    def _sweep_due(self, now: float) -> bool:
+        s = self.svc.settings
+        cold = getattr(s, "sweep_cold_seconds", 0)
+        if now < self._buying_until:
+            interval = getattr(s, "sweep_hot_seconds", 0) or cold
+        else:
+            interval = cold
+        return interval > 0 and now - self._last_sweep >= interval
+
+    def _sweep_shops(self) -> None:
+        """Queue the same sweep the button queues, if there is a shop to read.
+
+        `enqueue` answers with the job already queued or running when there is
+        one, so a slow sweep is never joined by a second.
+        """
+        if not getattr(self.svc, "stores", None):
+            return
+        try:
+            self.svc.jobs.enqueue("sync")
+        except Exception:
+            log.exception("could not queue the shop sweep")
+
     def _run(self) -> None:
         while not self._stop.is_set():
             now = time.time()
@@ -251,6 +289,9 @@ class Scheduler:
                     log.exception("scheduler swallowed a failure",
                                   context={"source": source_id})
                 self._last[source_id] = time.time()
+            if self._sweep_due(now):
+                self._sweep_shops()
+                self._last_sweep = time.time()
             if now >= self._enrich_due:
                 queued = self._sweep_enrichment()
                 self._enrich_due = time.time() + (

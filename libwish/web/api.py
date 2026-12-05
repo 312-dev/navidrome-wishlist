@@ -649,6 +649,11 @@ def buy(track_id: int):
         target = next((l for l in links if l["store"] == store_id), None)
         if target is None:
             return jsonify({"error": f"store {store_id!r} is not configured"}), 404
+        # Leaving for the shop is when a purchase becomes likely, so the timed
+        # sweep goes to its fast tier from here.
+        scheduler = getattr(svc, "scheduler", None)
+        if scheduler is not None:
+            scheduler.expect_purchase()
         return redirect(_with_track_fragment(target["url"], track_id))
     return jsonify({"track": track_id, "links": links})
 

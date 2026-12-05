@@ -76,6 +76,16 @@ class Settings:
     http_timeout_seconds: int
     http_user_agent: str
 
+    # The shops' purchase histories are swept on a timer as well as from the
+    # button, on two tiers of their own. Hot is the window after somebody
+    # follows a buy link, when a purchase is about to exist and should be filed
+    # within the minute. Cold catches a purchase made anywhere else. A sweep is
+    # a logged-in read of every shop's account pages, so the cold tier is slow
+    # on purpose, and zero turns the timer off and leaves the button.
+    sweep_hot_seconds: int = 30
+    sweep_cold_seconds: int = 900
+    sweep_hot_window_seconds: int = 900
+
     @property
     def staging_dir(self) -> Path:
         """Where downloads land before they are verified and published.
@@ -109,6 +119,9 @@ class Settings:
             presence_grace_seconds=_int("LW_PRESENCE_GRACE_SECONDS", 90),
             http_timeout_seconds=_int("LW_HTTP_TIMEOUT_SECONDS", 30),
             http_user_agent=_env("LW_USER_AGENT", "library-wishlist/1.0 (+self-hosted)"),
+            sweep_hot_seconds=_int("LW_SWEEP_HOT_SECONDS", 30),
+            sweep_cold_seconds=_int("LW_SWEEP_COLD_SECONDS", 900),
+            sweep_hot_window_seconds=_int("LW_SWEEP_HOT_WINDOW_SECONDS", 900),
         )
 
     def ensure_dirs(self) -> None:

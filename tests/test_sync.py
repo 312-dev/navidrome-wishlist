@@ -420,3 +420,54 @@ class OneShopDown(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheTimedSweep(unittest.TestCase):
+    """When the scheduler sweeps the shops without the button being pressed."""
+
+    class Jobs:
+        def __init__(self):
+            self.queued = []
+
+        def enqueue(self, kind, **kw):
+            self.queued.append(kind)
+            return 1
+
+    def a_scheduler(self, *, stores=True, **settings):
+        from types import SimpleNamespace
+        from libwish.runtime import Scheduler
+        defaults = {"sweep_hot_seconds": 30, "sweep_cold_seconds": 900,
+                    "sweep_hot_window_seconds": 900}
+        svc = SimpleNamespace(settings=SimpleNamespace(**{**defaults, **settings}),
+                              jobs=self.Jobs(), stores={"qobuz": object()} if stores else {})
+        sched = Scheduler(svc, {})
+        sched._last_sweep = 10_000.0
+        return sched, svc
+
+    def test_cold_it_waits_out_the_cold_interval(self):
+        sched, _ = self.a_scheduler()
+        self.assertFalse(sched._sweep_due(10_000.0 + 899))
+        self.assertTrue(sched._sweep_due(10_000.0 + 900))
+
+    def test_a_followed_buy_link_makes_it_hot_and_only_for_the_window(self):
+        sched, _ = self.a_scheduler()
+        sched.expect_purchase(now=10_000.0)
+        self.assertFalse(sched._sweep_due(10_000.0 + 29))
+        self.assertTrue(sched._sweep_due(10_000.0 + 30))
+        sched._last_sweep = 10_000.0 + 860
+        self.assertTrue(sched._sweep_due(10_000.0 + 895), "the last sweep inside the window")
+        self.assertFalse(sched._sweep_due(10_000.0 + 930), "past the window it is cold again")
+
+    def test_a_cold_interval_of_zero_turns_the_timer_off(self):
+        sched, _ = self.a_scheduler(sweep_cold_seconds=0)
+        self.assertFalse(sched._sweep_due(10_000.0 + 10**6))
+
+    def test_it_queues_the_sweep_the_button_queues(self):
+        sched, svc = self.a_scheduler()
+        sched._sweep_shops()
+        self.assertEqual(svc.jobs.queued, ["sync"])
+
+    def test_with_no_shop_configured_nothing_is_queued(self):
+        sched, svc = self.a_scheduler(stores=False)
+        sched._sweep_shops()
+        self.assertEqual(svc.jobs.queued, [])
