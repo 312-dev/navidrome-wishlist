@@ -805,6 +805,16 @@ def cart_track(track_id: int):
     return jsonify({"ok": True, "job_id": job_id}), 202
 
 
+@bp.post("/library/reconcile")
+def library_reconcile():
+    """Check every wanted track against the files in the music directory.
+
+    A track is checked when it is first listed. This is for the ones listed
+    before a file for them was put there by hand.
+    """
+    return jsonify({"ok": True, "job_id": _svc().jobs.enqueue("library")}), 202
+
+
 @bp.post("/scan")
 def scan():
     """Ask the music server to rescan, on demand."""

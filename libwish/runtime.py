@@ -95,6 +95,8 @@ class Ingest:
         if fresh:
             self.svc.bus.publish("track.added", id=track_id, artist=loved.artist,
                                  title=loved.title, source=source_id)
+            # A song newly wanted may be one already filed by hand.
+            self.svc.jobs.enqueue("library", track_id=track_id)
         else:
             self.svc.bus.publish("track.source_added", id=track_id, source=source_id)
         return fresh
@@ -361,7 +363,7 @@ def backfill_identity(svc: Any) -> int:
 
 def wire(svc: Any, context_for: Callable[[str, str], Any]) -> tuple[Scheduler, dict]:
     """Build the providers and attach everything to the running application."""
-    from . import cart, claim, stores, sync
+    from . import cart, claim, library, stores, sync
 
     backfill_identity(svc)
 
@@ -376,6 +378,7 @@ def wire(svc: Any, context_for: Callable[[str, str], Any]) -> tuple[Scheduler, d
     claim.register(svc, store_providers)
     sync.register(svc, store_providers)
     cart.register(svc, store_providers)
+    library.register(svc)
     from . import enrich
     svc.jobs.register("enrich", enrich.make_handler(svc))
 

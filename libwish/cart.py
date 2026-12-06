@@ -19,6 +19,9 @@ refuses two candidates that score alike because it cannot ask, and for a file
 that is right; two pressings of one studio recording in a basket is a choice
 its owner sees before paying.
 
+A song already in the music directory is not added at all: `library` marks it
+owned and the job ends there.
+
 The shop's word is not taken for the add. Qobuz answers success for an offer
 that does not exist, so the basket count is read before and after and a count
 that did not move is recorded as unconfirmed, not as done.
@@ -31,7 +34,7 @@ import threading
 import time
 from typing import Any
 
-from . import identity, match
+from . import identity, library, match
 from .db import transaction
 from .log import get
 from .models import Identifiers, TrackQuery
@@ -92,6 +95,12 @@ class CartPipeline:
         if store is None or track is None or not hasattr(store, "add_to_cart"):
             return
         if track["status"] != "queued" or self._tried(track["id"], store.id):
+            return
+        # Checked here as well as when the track was listed: that check is a
+        # job of its own and this one may have been taken first. The directory
+        # is walked again whatever its age, since this is the step that spends.
+        library.refresh(self.svc, force=True)
+        if library.settle(self.svc, track):
             return
 
         query = TrackQuery(artist=track["artist"], title=track["title"], album=None,

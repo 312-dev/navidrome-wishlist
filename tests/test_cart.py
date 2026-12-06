@@ -231,7 +231,7 @@ class Pipeline(unittest.TestCase):
         """Run what is queued, on this thread, and return the jobs' states."""
         while (job := self.svc.jobs._take()) is not None:
             self.svc.jobs._run_one(job)
-        return [(j["kind"], j["state"]) for j in self.svc.jobs.recent()]
+        return [(j["kind"], j["state"]) for j in self.svc.jobs.recent() if j["kind"] == "cart"]
 
     def record(self):
         conn = self.svc.db()
@@ -265,6 +265,14 @@ class Pipeline(unittest.TestCase):
         cart.enqueue(self.svc, track_id, ["qobuz"])
         self.run_jobs()
         self.assertEqual((self.shop.basket, self.shop.searches), (["964"], 1))
+
+    def test_a_song_already_in_the_library_is_not_added(self):
+        from tests.test_library import a_flac
+        a_flac(self.tmp / "music" / "x.flac", ARTIST="Howie Day", TITLE="She Says")
+        track_id = self.want()
+        self.run_jobs()
+        self.assertEqual((self.shop.basket, self.record()), ([], []))
+        self.assertEqual(self.svc.tracks.get(track_id)["status"], "owned")
 
     def test_a_shop_not_set_to_cart_is_left_alone(self):
         self.shop.auto_cart = False

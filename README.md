@@ -37,8 +37,12 @@ rather buy simply lose track of what they meant to buy. This is the list.
   basket's own count rose. Loves read from Last.fm or ListenBrainz are never
   added. `POST /api/cart/<id>?store=qobuz` does the same for one track
   already on the list.
-- **Skips what you already have.** A track already in your library never
-  reaches the list.
+- **Skips what you already have.** A wanted track is checked against the
+  tags of the files in your music directory, and one you already have is
+  filed under Owned and never offered or put in a basket. A remaster or the
+  single version counts as having the song; a live cut does not.
+  `POST /api/library/reconcile` checks the whole list again, for files you
+  added by hand since.
 - **Shows you where to buy it.** Bandcamp and Qobuz. Where more than one sells
   a track, you pick; it never chooses a shop for you.
 - **Files what you bought.** Tell it you bought something and it finds that
