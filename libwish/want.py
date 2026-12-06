@@ -19,13 +19,17 @@ A caller that already knows the two halves sends them and Deezer is not asked.
 
 What is accepted goes through the same `Ingest` a polled source uses, so a
 song already on the list, owned or ignored gains a source row and nothing else.
+
+A song that is new to the list is also handed to `cart`, for each shop set to
+take one into its basket. Only from here: a love read off a profile is a taste,
+where naming one song is close to an order for it.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from . import enrich, identity
+from . import cart, enrich, identity
 from .errors import LibwishError
 from .http import HttpClient
 from .log import get
@@ -146,5 +150,7 @@ def add(svc: Any, *, query: str = "", artist: str = "", title: str = "",
     finally:
         conn.close()
     log.info("song asked for", context={"artist": artist, "title": title, "added": added})
+    if added and row:
+        cart.enqueue(svc, row[0], cart.stores_carting(svc))
     return {"id": row[0] if row else None, "status": row[1] if row else "queued",
             "artist": artist, "title": title, "added": added}

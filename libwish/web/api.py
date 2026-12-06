@@ -783,6 +783,28 @@ def want():
     return jsonify(result), 201 if result["added"] else 200
 
 
+@bp.post("/cart/<int:track_id>")
+def cart_track(track_id: int):
+    """Put one wanted track in a shop's basket, now.
+
+    `store` names the shop. For a track the list took before a shop was set
+    to cart for itself, and for asking again after the shop had nothing: an
+    attempt that added nothing is forgotten first, one that did add is not.
+    """
+    from .. import cart
+
+    svc = _svc()
+    if svc.tracks.get(track_id) is None:
+        return jsonify({"error": "no such track"}), 404
+    store_id = request.args.get("store") or ""
+    store = (svc.stores or {}).get(store_id)
+    if store is None or not hasattr(store, "add_to_cart"):
+        return jsonify({"error": f"store {store_id!r} has no basket to add to"}), 404
+    cart.forget(svc, track_id, store_id)
+    job_id = cart.enqueue(svc, track_id, [store_id])[0]
+    return jsonify({"ok": True, "job_id": job_id}), 202
+
+
 @bp.post("/scan")
 def scan():
     """Ask the music server to rescan, on demand."""

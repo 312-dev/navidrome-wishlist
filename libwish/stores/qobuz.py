@@ -24,6 +24,12 @@ claim against the row as a whole is precisely how a request for CHVRCHES
 "Lies" once collected their `Such Great Heights (From "Tell Me Lies Season
 3")`: the word occurs in the tie-in credit. Reading each labelled field on its
 own is what keeps an album and a credit out of a title.
+
+The basket is the one place this writes to the account. It is reached the way
+the storefront's own pages reach it: the track search a person would read, the
+dialog listing the qualities a track is sold in, and the request the dialog's
+button makes. Nothing is paid for from here; a basket is a list its owner
+still has to check out.
 """
 
 from __future__ import annotations
@@ -33,7 +39,7 @@ import re
 from pathlib import Path
 from typing import Any, Iterator, Sequence
 
-from ..errors import StoreAuthError, StoreFormatUnavailable, TransientError
+from ..errors import PermanentError, StoreAuthError, StoreFormatUnavailable, TransientError
 from ..models import (
     Identifiers, OwnedItem, Offer, ProviderContext, StoreCapabilities,
     StoreHealth, TrackQuery,
@@ -64,6 +70,76 @@ _DATE = re.compile(
 # The exact string a link states, where the element's own text is the same
 # name padded with the template's indentation.
 _ATTR_TITLE = re.compile(r'title="([^"]*)"')
+
+
+SEARCH_PATH = "/us-en/search/tracks/"
+ACCOUNT_INFO_PATH = "/v4/ajax/user-information"
+ADD_TO_CART_PATH = "/v4/ajax/add-cart"
+
+# What a browser sends when a person follows a link. The storefront's search
+# page answers 403 to a request carrying only a user agent; the account pages
+# do not care. Measured from urllib on 2026-12-05 and again on 2026-12-06.
+_NAVIGATION = {
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
+    "Upgrade-Insecure-Requests": "1",
+    "sec-ch-ua": '"Chromium";v="128", "Not;A=Brand";v="24"',
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": '"macOS"',
+}
+# The same for a request the page's own script makes.
+_SCRIPTED = {
+    "Accept": "*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "X-Requested-With": "XMLHttpRequest",
+    "Sec-Fetch-Dest": "empty",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Site": "same-origin",
+    "Referer": f"{BASE}/us-en/shop",
+}
+
+# One search result is one `ListItem`, and the button that opens its purchase
+# dialog states the track id, the title and the artist as attributes of its
+# own. Those are read in preference to the visible text, where the artist and
+# the album share one paragraph.
+_RESULT = '<div class="ListItem">'
+_LAUNCH = "purchase-modal-launcher-"
+_RESULT_URL = re.compile(_LAUNCH + r'url-value="([^"]*)"')
+_RESULT_TRACK = re.compile(r"/purchase-modal/track/(\d+)")
+_RESULT_TITLE = re.compile(_LAUNCH + r'title-value="([^"]*)"')
+_RESULT_SUBTITLE = re.compile(_LAUNCH + r'subtitle-value="([^"]*)"')
+_RESULT_BYLINE = re.compile(r'class="ListItem__artists"[^>]*>(.*?)</p>', re.S)
+# Separates the kind from the artist in the button, and the artist from the
+# album in the byline.
+_BULLET = "•"
+
+# One quality a track is sold in: a radio input inside an element carrying the
+# offer id, with the quality's name and the price as labelled children.
+_OFFER = re.compile(r'data-offer-value="(\d+)"')
+_OFFER_LABEL = re.compile(r'id="offer-item-\d+-label"[^>]*\btitle="([^"]*)"')
+_OFFER_PRICE = re.compile(r'id="offer-item-\d+-price"[^>]*>\s*<span[^>]*>(.*?)</span>', re.S)
+_KHZ = re.compile(r"([\d.]+)\s*kHz", re.I)
+
+
+def _unescape(text: str) -> str:
+    """Attribute text as written: the storefront escapes `/` and spaces too."""
+    return re.sub(r"\s+", " ", H.unescape(text)).strip()
+
+
+def _quality_rank(label: str) -> tuple[int, float]:
+    """Sort key putting the best quality first: hi-res by sample rate, then CD."""
+    low = label.lower()
+    khz = _KHZ.search(label)
+    rate = float(khz.group(1)) if khz else 0.0
+    if "hi-res" in low or "hi res" in low:
+        return (0, -rate)
+    if "cd" in low or "flac" in low:
+        return (1, -rate)
+    return (2, -rate)
 
 
 def _strip_html(fragment: str) -> str:
@@ -146,9 +222,115 @@ class QobuzStore:
 
         Qobuz exposes no search endpoint that works without an application id we
         do not have. Returning [] is honest; the deep link from `buy_url` is how
-        a user reaches the store.
+        a user reaches the store. `shop_search` reads the storefront's results
+        page, whose rows name a track to put in the basket and link only to the
+        album it is on, so they are not product links to offer here.
         """
         return []
+
+    # --- the basket -----------------------------------------------------
+
+    @property
+    def auto_cart(self) -> bool:
+        """Whether a song asked for by name should be put in the basket."""
+        conf = getattr(self.ctx, "conf", None)
+        return (conf("auto_cart") or "").lower() in ("1", "true", "yes", "on") if conf else False
+
+    def shop_search(self, q: TrackQuery) -> list[dict[str, str]]:
+        """What the storefront's own track search lists for this song.
+
+        Read from the page a person would be looking at, in the order the shop
+        ranks it, and not filtered: the first result is routinely a tribute act
+        or a karaoke cut, and telling those from the song is the matcher's job.
+        Each result is its `track_id`, `title`, `artist` and `album`.
+        """
+        from urllib.parse import quote
+
+        page = self.http.get(SEARCH_PATH + quote(f"{q.artist} {q.title}"),
+                             headers=_NAVIGATION).text()
+        return self._results(page)
+
+    @staticmethod
+    def _results(page: str) -> list[dict[str, str]]:
+        found: list[dict[str, str]] = []
+        for block in page.split(_RESULT)[1:]:
+            url = _RESULT_URL.search(block)
+            track = _RESULT_TRACK.search(H.unescape(url.group(1))) if url else None
+            title = _RESULT_TITLE.search(block)
+            subtitle = _RESULT_SUBTITLE.search(block)
+            if track is None or title is None or subtitle is None:
+                continue        # sold as part of an album only, or not sold at all
+            byline = _RESULT_BYLINE.search(block)
+            album = _strip_html(byline.group(1)).rpartition(_BULLET)[2] if byline else ""
+            found.append({
+                "track_id": track.group(1),
+                "title": _unescape(title.group(1)),
+                "artist": _unescape(subtitle.group(1)).partition(_BULLET)[2].strip(),
+                "album": album.strip(),
+            })
+        return found
+
+    def purchase_offers(self, track_id: str) -> list[dict[str, str]]:
+        """The qualities one track is sold in, best first.
+
+        Each is its `offer_id`, which is what the basket takes, with the
+        `quality` and `price` as the shop words them.
+        """
+        page = self.http.get(f"/v4/ajax/purchase-modal/track/{track_id}",
+                             headers=_SCRIPTED).text()
+        offers: list[dict[str, str]] = []
+        blocks = _OFFER.split(page)[1:]
+        for offer_id, block in zip(blocks[0::2], blocks[1::2]):
+            label = _OFFER_LABEL.search(block)
+            price = _OFFER_PRICE.search(block)
+            offers.append({
+                "offer_id": offer_id,
+                "quality": _unescape(label.group(1)) if label else "",
+                "price": _strip_html(price.group(1)) if price else "",
+            })
+        return sorted(offers, key=lambda o: _quality_rank(o["quality"]))
+
+    def cart_count(self) -> int:
+        """How many items the signed-in account's basket holds.
+
+        The same answer the page header draws its basket badge from. A guest
+        has a basket too, so the count alone would let an add land where its
+        owner will never look: the account id in the reply is what says whose
+        basket this is.
+        """
+        info = self._account_info()
+        if not self._signed_in(info) and self._signed_back_in():
+            info = self._account_info()
+        if not self._signed_in(info):
+            raise StoreAuthError("Qobuz session is not signed in", code="signed_out",
+                                 provider_id=self.id)
+        try:
+            return int((info.get("navbar") or {}).get("cartCount") or 0)
+        except (TypeError, ValueError):
+            raise PermanentError("Qobuz did not state a basket count", code="no_cart_count",
+                                 provider_id=self.id) from None
+
+    def _account_info(self) -> dict:
+        from base64 import b64encode
+
+        source = b64encode(f"{BASE}/us-en/shop".encode()).decode()
+        body = self.http.get(ACCOUNT_INFO_PATH, headers=_SCRIPTED,
+                             params={"context": "shop", "urlSource": source}).json()
+        return body if isinstance(body, dict) else {}
+
+    @staticmethod
+    def _signed_in(info: dict) -> bool:
+        user = (info.get("gtm") or {}).get("user")
+        return bool(isinstance(user, dict) and user.get("id"))
+
+    def add_to_cart(self, offer_id: str) -> None:
+        """Ask for one offer to be put in the basket.
+
+        Says nothing about whether it was. The endpoint answers success for an
+        offer id that does not exist, so the caller compares `cart_count`
+        before and after.
+        """
+        self.http.get(ADD_TO_CART_PATH, headers=_SCRIPTED, params={"articleId": offer_id})
 
     # --- ownership ------------------------------------------------------
 

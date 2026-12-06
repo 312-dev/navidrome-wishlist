@@ -29,6 +29,14 @@ rather buy simply lose track of what they meant to buy. This is the list.
   one undivided `query` such as `Fleetwood Mac You Make Loving Fun`, which is
   split against Deezer and believed only when a result is exactly that string.
   One it cannot place is answered 422 and nothing is filed.
+- **Puts it in the basket, if you ask.** With `LW_STORE_QOBUZ_AUTO_CART` on,
+  a song named that way is also looked up in the Qobuz shop and added to your
+  basket at the best quality sold, so buying it is a checkout and not a
+  search. Covers, live cuts and karaoke versions are passed over; a remaster
+  is taken only when no plain version is listed. An add counts only if the
+  basket's own count rose. Loves read from Last.fm or ListenBrainz are never
+  added. `POST /api/cart/<id>?store=qobuz` does the same for one track
+  already on the list.
 - **Skips what you already have.** A track already in your library never
   reaches the list.
 - **Shows you where to buy it.** Bandcamp and Qobuz. Where more than one sells
@@ -75,7 +83,8 @@ rather buy simply lose track of what they meant to buy. This is the list.
   that purchase could be. Anything less certain than that is left alone and
   reported.
 
-It buys nothing on your behalf and it takes no payment details. You buy the
+It buys nothing on your behalf and it takes no payment details. The furthest
+it goes is the basket, and only where you have switched that on. You buy the
 record, in your own browser, from the shop. This finds it afterwards.
 
 ## What it is not
@@ -118,6 +127,7 @@ Everything is an environment variable, all namespaced `LW_`.
 | `LW_SWEEP_HOT_WINDOW_SECONDS` | How long that window lasts. | `900` |
 | `LW_SESSION_DEAD_NTFY_URL` | An ntfy topic address told, once, when a shop's browser session stops working. Unset, nothing is sent. | unset |
 | `LW_STORE_QOBUZ_RELOGIN_CMD` | A command run when the Qobuz session is found dead. It prints a Cookie header for a new one. Unset, a dead session waits for the browser extension. | unset |
+| `LW_STORE_QOBUZ_AUTO_CART` | Add a song named through `POST /api/want` to the Qobuz basket. Needs the signed-in session. | off |
 | `LW_LOG_LEVEL` / `LW_LOG_JSON` | Logging. | `INFO`, off |
 
 Sources and stores take their own settings under `LW_SOURCE_<ID>_*` and
