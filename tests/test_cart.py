@@ -129,6 +129,16 @@ class ReadingTheStorefront(unittest.TestCase):
         self.assertEqual(a_store({"/v4/ajax/user-information": mine}).cart_count(), 3)
 
 
+class SwitchedOnByItsOwnSetting(unittest.TestCase):
+    def store(self, value):
+        return QobuzStore(SimpleNamespace(
+            log=None, conf=lambda key: value if key == "auto_cart" else None))
+
+    def test_off_unless_the_setting_says_on(self):
+        self.assertEqual([self.store(v).auto_cart for v in (None, "", "0", "1", "true", "On")],
+                         [False, False, False, True, True, True])
+
+
 def results(*rows):
     return [{"track_id": str(i), "title": t, "artist": a, "album": "An Album"}
             for i, (a, t) in enumerate(rows, 1)]
