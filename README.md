@@ -33,7 +33,8 @@ rather buy simply lose track of what they meant to buy. This is the list.
   a song named that way is also looked up in the Qobuz shop and added to your
   basket at the best quality sold, so buying it is a checkout and not a
   search. Covers, live cuts and karaoke versions are passed over; a remaster
-  is taken only when no plain version is listed. An add counts only if the
+  is taken only when no plain version is listed, and a duet the shop files
+  under one of its two acts is taken as the duet. An add counts only if the
   basket's own count rose. Loves read from Last.fm or ListenBrainz are never
   added. `POST /api/cart/<id>?store=qobuz` does the same for one track
   already on the list.

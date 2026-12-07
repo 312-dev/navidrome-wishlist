@@ -11,8 +11,12 @@ That review is why the bar is lower here than for a download. A claim spends
 nothing but files audio into a library, so it refuses a remaster of the song
 that was asked for. A basket line can be deleted before it costs anything, so
 a remaster is taken when the shop sells no plain version, and the record says
-so. Everything else the matcher refuses stays refused: a live cut, a karaoke
-version or another act's cover is not the song with a caveat.
+so. So is a listing credited to one of the acts a joint credit names: a duet
+asked for as `Drew Holcomb & Ellie Holcomb` is sold under `Drew Holcomb`, and
+with no duration or ISRC on a search page to add to it, the matcher's score
+for a partial credit stops short of its bar. Everything else the matcher
+refuses stays refused: a live cut, a karaoke version or another act's cover is
+not the song with a caveat.
 
 Which version, when several pass, is the shop's own ranking. `match.best_match`
 refuses two candidates that score alike because it cannot ask, and for a file
@@ -57,9 +61,10 @@ _one_at_a_time = threading.Lock()
 def choose(artist: str, title: str, results: list[dict[str, str]]) -> tuple[dict | None, str]:
     """The search result to put in the basket, and what kind of match it is.
 
-    The second value is "" for the song as asked, "remaster" for a remaster
-    taken because no plain version was listed, and the reason when nothing is
-    chosen.
+    The second value is "" for the song as asked, "credit" for one the shop
+    credits to a single act of the several asked for, "remaster" for a
+    remaster taken because no plain version was listed, and the reason when
+    nothing is chosen.
     """
     if not results:
         return None, "the shop listed nothing for it"
@@ -72,6 +77,11 @@ def choose(artist: str, title: str, results: list[dict[str, str]]) -> tuple[dict
         best = max(score for score, _ in passed)
         return next(r for score, r in passed if score == best), ""
 
+    for decision, result in scored:
+        if decision.gate_failed is None and decision.matched_via != "fuzzy" \
+                and _one_of_the_acts(wanted, result["artist"]):
+            return result, "credit"
+
     if not wanted.title.version:
         for decision, result in scored:
             if decision.gate_failed != "VERSION_MISMATCH":
@@ -80,6 +90,13 @@ def choose(artist: str, title: str, results: list[dict[str, str]]) -> tuple[dict
             if version and all(_MASTERING.match(v) for v in version):
                 return result, "remaster"
     return None, "nothing the shop listed is this song"
+
+
+def _one_of_the_acts(wanted: identity.TrackIdentity, credit: str) -> bool:
+    """Whether a shop's whole artist credit is one act of a joint credit."""
+    whole = identity.normalize_artist(credit)[0]
+    return any(name == whole and identity.artist_fragment_usable(name, index)
+               for index, name in enumerate(wanted.artists) if index)
 
 
 class CartPipeline:
@@ -126,6 +143,8 @@ class CartPipeline:
             took += f' ({result["album"]})'
         if note == "remaster":
             took += ", a remaster, the only version listed"
+        if note == "credit":
+            took += ", credited to one of the acts asked for"
         if after == before + 1:
             self._record(track, store, "carted", result=result, offer=offer, detail=took)
         else:

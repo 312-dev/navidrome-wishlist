@@ -165,6 +165,21 @@ class WhichResultIsTaken(unittest.TestCase):
                                    results(remaster, ("Fleetwood Mac", "Sara")))
         self.assertEqual((chosen["track_id"], note), ("2", ""))
 
+    def test_a_duet_sold_under_one_of_its_two_acts_is_taken(self):
+        duet = ("Drew Holcomb & Ellie Holcomb", "Feels Like Home")
+        chosen, note = cart.choose(*duet, results(
+            ("Chantal Kreviazuk", "Feels Like Home"),
+            ("Drew Holcomb", "Feels Like Home (Live)"),
+            ("Drew Holcomb", "Feels Like Home")))
+        self.assertEqual((chosen["track_id"], note), ("3", "credit"))
+        chosen, note = cart.choose(*duet, results(("Drew Holcomb", "Feels Like Home"), duet))
+        self.assertEqual((chosen["track_id"], note), ("2", ""))
+
+    def test_a_one_word_piece_of_a_joint_credit_is_not_an_act(self):
+        chosen, _ = cart.choose("Crosby, Stills & Nash", "Southern Cross",
+                                results(("Nash", "Southern Cross")))
+        self.assertIsNone(chosen)
+
     def test_a_live_cut_is_never_the_fallback(self):
         chosen, note = cart.choose("Howie Day", "She Says", results(
             ("Howie Day", "She Says (Live)"), ("Howie Day", "She Says (Live / Remastered)")))
