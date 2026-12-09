@@ -29,6 +29,12 @@ rather buy simply lose track of what they meant to buy. This is the list.
   one undivided `query` such as `Fleetwood Mac You Make Loving Fun`, which is
   split against Deezer and believed only when a result is exactly that string.
   One it cannot place is answered 422 and nothing is filed.
+- **Takes it back off.** `POST /api/unwant` with the same `artist` and
+  `title` means you no longer want the song. A track that is only queued and
+  that no polled source still lists is deleted; one already bought, owned or
+  ignored is left as it is. Sending it for a song not on the list succeeds and
+  changes nothing, so a caller can retry it safely. A song a shop's basket
+  already holds stays in that basket.
 - **Puts it in the basket, if you ask.** With `LW_STORE_QOBUZ_AUTO_CART` on,
   a song named that way is also looked up in the Qobuz shop and added to your
   basket at the best quality sold, so buying it is a checkout and not a

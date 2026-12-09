@@ -23,6 +23,12 @@ song already on the list, owned or ignored gains a source row and nothing else.
 A song that is new to the list is also handed to `cart`, for each shop set to
 take one into its basket. Only from here: a love read off a profile is a taste,
 where naming one song is close to an order for it.
+
+`remove` is the way back: the caller no longer wants the song. It finds the
+song by the same identity `add` files it under, drops this source's rows, and
+deletes the track only while it is still just queued and no other source wants
+it. A song already bought, owned or ignored stays as it is, and so does one a
+polled source still lists, which would only come back at its next poll.
 """
 
 from __future__ import annotations
@@ -154,3 +160,43 @@ def add(svc: Any, *, query: str = "", artist: str = "", title: str = "",
         cart.enqueue(svc, row[0], cart.stores_carting(svc))
     return {"id": row[0] if row else None, "status": row[1] if row else "queued",
             "artist": artist, "title": title, "added": added}
+
+
+def remove(svc: Any, *, artist: str, title: str) -> dict:
+    """Take an asked-for song off the want list, and say what became of it.
+
+    `removed` is true when the track itself was deleted. Asking to remove a song
+    that is not on the list, or that is past wanting, succeeds and removes
+    nothing; `status` is then the row's own, or null when there is none.
+    """
+    from .db import transaction
+
+    artist, title = artist.strip(), title.strip()
+    ident = identity.from_loved_track(LovedTrack(
+        source_id=SOURCE_ID, source_item_id="", loved_at=None, artist=artist, title=title))
+    conn = svc.db()
+    try:
+        with transaction(conn):
+            track_id = identity.find_existing(conn, ident)
+            row = conn.execute("SELECT status FROM tracks WHERE id=?", (track_id,)).fetchone() \
+                if track_id is not None else None
+            status = row[0] if row else None
+            removed = False
+            if status == "queued":
+                conn.execute("DELETE FROM track_sources WHERE track_id=? AND source_id=?",
+                             (track_id, SOURCE_ID))
+                others = conn.execute(
+                    "SELECT 1 FROM track_sources WHERE track_id=? LIMIT 1", (track_id,)).fetchone()
+                merged = conn.execute(
+                    "SELECT 1 FROM tracks WHERE merged_into=? LIMIT 1", (track_id,)).fetchone()
+                if not others and not merged:
+                    conn.execute("DELETE FROM tracks WHERE id=?", (track_id,))
+                    removed = True
+    finally:
+        conn.close()
+    log.info("song no longer wanted",
+             context={"artist": artist, "title": title, "removed": removed, "status": status})
+    if removed:
+        svc.bus.publish("track.removed", id=track_id, reason="unwanted")
+    return {"id": track_id, "status": status, "artist": artist, "title": title,
+            "removed": removed}

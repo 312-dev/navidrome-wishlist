@@ -626,7 +626,7 @@ class EventName(str, Enum):
 
     TRACK_ADDED = "track.added"  # {v, id, artist, title, source, added_at, cover_url, resolved}
     TRACK_UPDATED = "track.updated"  # {v, id, fields: {...changed keys only...}}
-    TRACK_REMOVED = "track.removed"  # {v, id, reason: "purchased"|"ignored"|"merged"}
+    TRACK_REMOVED = "track.removed"  # {v, id, reason: "purchased"|"ignored"|"merged"|"unwanted"}
     TRACK_SOURCE_ADDED = "track.source_added"  # C14: a second source loved an existing track
     JOB_STARTED = "job.started"  # {v, job_id, type, track_id?, store?}
     JOB_PROGRESS = "job.progress"  # {v, job_id, phase, progress: 0..1|null, text}

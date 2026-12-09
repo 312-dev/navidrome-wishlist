@@ -165,5 +165,59 @@ class Api(unittest.TestCase):
         self.assertEqual(self.client.post("/api/want", data="x").status_code, 400)
 
 
+    # Unwanting: the same song, by the same artist and title, taken off the list.
+
+    def test_an_unwanted_song_leaves_the_list(self):
+        self.client.post("/api/want", json={"artist": "Fleetwood Mac", "title": "You Make Loving Fun"})
+        response = self.client.post(
+            "/api/unwant", json={"artist": "fleetwood mac", "title": "You Make  Loving Fun"})
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual((body["removed"], body["status"]), (True, "queued"))
+        self.assertEqual(self.rows("SELECT id FROM tracks"), [])
+        self.assertEqual(self.rows("SELECT track_id FROM track_sources"), [])
+
+    def test_unwanting_a_song_not_on_the_list_succeeds_quietly(self):
+        response = self.client.post("/api/unwant", json={"artist": "Nobody", "title": "Nothing"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["removed"], False)
+
+    def test_a_song_bought_owned_or_ignored_is_left_alone(self):
+        for status in ("purchased", "owned", "ignored"):
+            title = f"Song {status}"
+            self.client.post("/api/want", json={"artist": "Someone", "title": title})
+            conn = self.svc.db()
+            try:
+                conn.execute("UPDATE tracks SET status=? WHERE title=?", (status, title))
+                conn.commit()
+            finally:
+                conn.close()
+            response = self.client.post("/api/unwant", json={"artist": "Someone", "title": title})
+            self.assertEqual(response.status_code, 200, status)
+            self.assertEqual((response.get_json()["removed"], response.get_json()["status"]),
+                             (False, status))
+            self.assertEqual(self.rows(f"SELECT status FROM tracks WHERE title='{title}'"),
+                             [(status,)])
+
+    def test_a_song_another_source_still_wants_stays_queued(self):
+        self.client.post("/api/want", json={"artist": "Fleetwood Mac", "title": "You Make Loving Fun"})
+        conn = self.svc.db()
+        try:
+            conn.execute(
+                "INSERT INTO track_sources(source_id, source_item_id, track_id, first_seen_at,"
+                " last_seen_at) SELECT 'lastfm', 'x', id, 1, 1 FROM tracks")
+            conn.commit()
+        finally:
+            conn.close()
+        response = self.client.post(
+            "/api/unwant", json={"artist": "Fleetwood Mac", "title": "You Make Loving Fun"})
+        self.assertEqual(response.get_json()["removed"], False)
+        self.assertEqual(self.rows("SELECT status FROM tracks"), [("queued",)])
+        self.assertEqual(self.rows("SELECT source_id FROM track_sources"), [("lastfm",)])
+
+    def test_unwant_needs_an_artist_and_a_title(self):
+        for body in ({}, {"artist": "Fleetwood Mac"}, {"query": "Fleetwood Mac You Make Loving Fun"}):
+            self.assertEqual(self.client.post("/api/unwant", json=body).status_code, 400, body)
+
 if __name__ == "__main__":
     unittest.main()

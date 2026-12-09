@@ -783,6 +783,27 @@ def want():
     return jsonify(result), 201 if result["added"] else 200
 
 
+@bp.post("/unwant")
+def unwant():
+    """Take a song somebody named off the want list: they no longer want it.
+
+    The body is JSON with `artist` and `title`, matched the way `/api/want`
+    files them. Unlike ignore, which hides a track and keeps it, this deletes a
+    track that is only queued and wanted by nobody else. A song not on the list,
+    or already bought, owned or ignored, is left alone and the call still
+    succeeds, so a caller can send it again safely.
+    """
+    from .. import want as wanting
+
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "bad_request", "message": "a JSON object is required"}), 400
+    artist, title = (str(body.get(k) or "").strip() for k in ("artist", "title"))
+    if not (artist and title):
+        return jsonify({"error": "bad_request", "message": "send artist and title"}), 400
+    return jsonify(wanting.remove(_svc(), artist=artist, title=title)), 200
+
+
 @bp.post("/cart/<int:track_id>")
 def cart_track(track_id: int):
     """Put one wanted track in a shop's basket, now.
