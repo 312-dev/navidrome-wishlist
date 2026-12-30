@@ -18,6 +18,10 @@ Reading only line 1, which is what this did until the markup was looked at
 properly, collapses such an order into a single purchase and loses the rest
 without saying so.
 
+The table is paged, ten rows at a time and newest first, so an order of eleven
+tracks spills onto a second page. Every page is read before anything is
+reported as owned.
+
 What this provider must never do is decide whether a purchase is the track
 someone asked for. It reports what it found; the pipeline matches. Scoring a
 claim against the row as a whole is precisely how a request for CHVRCHES
@@ -165,6 +169,9 @@ class QobuzStore:
         self.ctx = ctx
         self.log = ctx.log
         self._http = None
+        # The last complete listing: the purchases its first page named, and
+        # the rows of every page.
+        self._listing: tuple[list[str], list[dict[str, str]]] | None = None
 
     @property
     def http(self):
@@ -191,7 +198,10 @@ class QobuzStore:
         if self._is_signin(res):
             return StoreHealth(ok=True, authed=False, detail="signed out",
                                checked_at=int(time.time()), owned_count=None)
-        count = len(self._rows(res.text()))
+        page = res.text()
+        # One page is all this reads, so it only knows the total when there is
+        # no second one.
+        count = None if self._has_page(page, 2) else len(self._rows(page))
         return StoreHealth(ok=True, authed=True, detail="", checked_at=int(time.time()),
                            owned_count=count)
 
@@ -341,10 +351,60 @@ class QobuzStore:
         if self._is_signin(res):
             raise StoreAuthError("Qobuz session is not signed in", code="signed_out",
                                  provider_id=self.id)
-        for row in self._rows(res.text()):
+        for row in self._every_row(res.text()):
             item = self._owned_item(row)
             if item is not None:
                 yield item
+
+    def _every_row(self, first: str) -> list[dict[str, str]]:
+        """Every purchase in the account, given the first page of the listing.
+
+        The later pages are fetched only when the first one has changed. A new
+        purchase always arrives at the top, so an unchanged first page means
+        unchanged pages behind it, and a sweep that runs every minute costs one
+        request rather than one per ten purchases ever made.
+
+        Remembered only once the last page has been read. A walk that fails
+        part way raises, because a short listing is indistinguishable from an
+        account that owns less.
+        """
+        rows = self._rows(first)
+        top = [self._row_key(row) for row in rows]
+        if self._listing is not None and self._listing[0] == top:
+            return self._listing[1]
+
+        seen = set(top)
+        page, number = first, 1
+        while self._has_page(page, number + 1):
+            number += 1
+            res = self.http.get(DOWNLOADS_PATH, params={"page": number})
+            if self._is_signin(res):
+                raise StoreAuthError("Qobuz session is not signed in", code="signed_out",
+                                     provider_id=self.id)
+            page = res.text()
+            # A purchase made during the walk pushes a row already read onto
+            # the next page. A page of nothing else is the listing repeating.
+            fresh = [row for row in self._rows(page) if self._row_key(row) not in seen]
+            if not fresh:
+                break
+            seen.update(self._row_key(row) for row in fresh)
+            rows.extend(fresh)
+        self._listing = (top, rows)
+        return rows
+
+    @staticmethod
+    def _has_page(page: str, number: int) -> bool:
+        """Whether this page of the listing links to page `number`."""
+        return re.search(rf"{DOWNLOADS_PATH}\?page={number}(?!\d)", page) is not None
+
+    @staticmethod
+    def _row_key(row: dict[str, str]) -> str:
+        """Order and line together, because neither is unique on its own.
+
+        One order covers every track bought together, and line numbers restart
+        with each order.
+        """
+        return f'{row["order"]}/{row["line"]}'
 
     def _signed_back_in(self) -> bool:
         """Have the session revived; whether there is now a live one to use.
@@ -417,9 +477,7 @@ class QobuzStore:
             self.log.warning("could not recover a title",
                              context={"order": row["order"], "line": row["line"]})
             return None
-        # Both numbers, because neither is unique on its own: one order covers
-        # every track bought together, and line numbers restart with each order.
-        key = f'{row["order"]}/{row["line"]}'
+        key = self._row_key(row)
         return OwnedItem(
             store=self.id,
             item_key=key,

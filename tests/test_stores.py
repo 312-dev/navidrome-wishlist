@@ -205,6 +205,80 @@ class OneOrderIsNotOnePurchase(unittest.TestCase):
         self.assertEqual(store.check().owned_count, len(self.LINES))
 
 
+class APagedListing:
+    """The downloads page of an account, ten purchases to a page."""
+
+    def __init__(self, titles):
+        self.titles = list(titles)      # newest first, as the shop lists them
+        self.requested = []
+        self.failing = set()
+
+    def get(self, path, *args, params=None, **kw) -> Response:
+        number = int((params or {}).get("page", 1))
+        self.requested.append(number)
+        if number in self.failing:
+            return Response(200, SIGNIN_URL, SIGNIN_BODY.encode())
+        rows = [a_row(str(len(self.titles) - i), "1", title, "An Album", "Someone")
+                for i, title in enumerate(self.titles)]
+        last = (len(rows) + 9) // 10
+        links = "".join(f'<a href="{DOWNLOADS_PATH}?page={n}">{n}</a>'
+                        for n in (number - 1, number + 1) if 1 <= n <= last)
+        page = "".join(rows[(number - 1) * 10:number * 10]) + links
+        return Response(200, DOWNLOADS_URL, page.encode())
+
+
+class PurchasesPastTheFirstPage(unittest.TestCase):
+    """The listing shows ten purchases to a page.
+
+    Nineteen tracks bought in orders of more than ten sat unfiled for weeks
+    while every sweep reported success, because only the first page was read.
+    """
+
+    def a_paged_store(self, count: int):
+        listing = APagedListing(f"Song {n}" for n in range(count, 0, -1))
+        store = a_store(None)
+        store._http = listing
+        return store, listing
+
+    def titles(self, store) -> list[str]:
+        return [item.title for item in store.list_owned()]
+
+    def test_every_page_is_read_newest_first(self):
+        store, listing = self.a_paged_store(25)
+        self.assertEqual(self.titles(store), listing.titles)
+        self.assertEqual(listing.requested, [1, 2, 3])
+
+    def test_a_page_number_is_not_mistaken_for_a_longer_one(self):
+        store, listing = self.a_paged_store(105)
+        self.assertEqual(self.titles(store), listing.titles)
+        self.assertEqual(listing.requested, list(range(1, 12)))
+
+    def test_an_unchanged_first_page_costs_one_request(self):
+        store, listing = self.a_paged_store(25)
+        self.titles(store)
+        listing.requested.clear()
+        self.assertEqual(self.titles(store), listing.titles)
+        self.assertEqual(listing.requested, [1])
+
+    def test_an_order_longer_than_a_page_is_seen_whole(self):
+        store, listing = self.a_paged_store(25)
+        self.titles(store)
+        listing.titles = [f"New {n}" for n in range(12)] + listing.titles
+        self.assertEqual(self.titles(store), listing.titles)
+
+    def test_a_walk_cut_short_is_an_error_and_is_not_remembered(self):
+        store, listing = self.a_paged_store(25)
+        listing.failing = {3}
+        with self.assertRaises(StoreAuthError):
+            self.titles(store)
+        listing.failing = set()
+        self.assertEqual(self.titles(store), listing.titles)
+
+    def test_the_account_page_claims_no_total_it_did_not_read(self):
+        store, _ = self.a_paged_store(25)
+        self.assertIsNone(store.check().owned_count)
+
+
 class FieldsComeFromTheirOwnLabels(unittest.TestCase):
     """The row names each field; none of them is recovered by splitting text.
 
